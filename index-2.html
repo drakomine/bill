@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Warm Talks Billing</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #f8fafc; height: 100vh; overflow: hidden; }
+        
+        ::-webkit-scrollbar { width: 4px; height: 4px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+
+        /* Preview Styling */
+        .preview-wrapper {
+            width: 100%; height: 100%; overflow: auto;
+            display: flex; justify-content: center;
+            background: #e2e8f0; padding: 20px; padding-bottom: 100px;
+        }
+        .a4-paper {
+            width: 210mm; min-height: 297mm; background: white;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
+            flex-shrink: 0; transform-origin: top center; transition: transform 0.3s ease;
+        }
+
+        /* Mobile */
+        @media (max-width: 1024px) {
+            .preview-wrapper { padding: 10px; display: block; text-align: center; }
+            .a4-paper { display: inline-block; zoom: 0.6; transform-origin: top center; }
+            #previewPanel.mobile-active { display: block !important; position: fixed; inset: 0; z-index: 100; background: #e2e8f0; padding-top: 0; }
+        }
+
+        /* Print Logic */
+        #receipt-out { font-family: 'Courier New', Courier, monospace; width: 58mm; background: white; display: none; }
+        @media print {
+            body * { visibility: hidden; height: auto; overflow: visible; }
+            body.printing-receipt #receipt-out, body.printing-receipt #receipt-out * { visibility: visible; display: block !important; }
+            body.printing-receipt #receipt-out { position: absolute; left: 0; top: 0; width: 100%; }
+            body.printing-pdf .a4-paper, body.printing-pdf .a4-paper * { visibility: visible; }
+            body.printing-pdf .a4-paper { position: absolute; left: 0; top: 0; margin: 0; box-shadow: none; transform: none !important; zoom: 1 !important; width: 100%; }
+        }
+
+        .modal-enter { opacity: 0; transform: scale(0.95); pointer-events: none; }
+        .modal-active { opacity: 1; transform: scale(1); pointer-events: auto; }
+        .fade-in { animation: fadeIn 0.2s ease-in-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+    </style>
+</head>
+<body class="text-slate-800 flex h-screen w-screen overflow-hidden">
+
+    <!-- SIDEBAR -->
+    <aside class="hidden lg:flex w-20 lg:w-64 bg-white border-r border-slate-200 flex-col flex-shrink-0 z-20">
+        <div class="h-16 flex items-center justify-center lg:justify-start lg:px-6 border-b border-slate-100">
+            <img id="appLogo" src="https://placehold.co/100x100" class="h-8 w-8 rounded-lg object-cover">
+            <span class="ml-3 font-bold text-lg text-slate-800 hidden lg:block" id="appName">Billing</span>
+        </div>
+        <nav class="p-4 space-y-2 flex-1">
+            <button onclick="switchView('invoice')" id="nav-invoice" class="w-full flex items-center gap-3 px-3 py-3 rounded-xl text-indigo-600 bg-indigo-50 font-medium transition-colors"><i class="fa-solid fa-receipt text-lg"></i><span class="hidden lg:block">New Invoice</span></button>
+            <button onclick="switchView('products')" id="nav-products" class="w-full flex items-center gap-3 px-3 py-3 rounded-xl text-slate-500 hover:bg-slate-50 font-medium transition-colors"><i class="fa-solid fa-box text-lg"></i><span class="hidden lg:block">Products</span></button>
+            <button onclick="switchView('history')" id="nav-history" class="w-full flex items-center gap-3 px-3 py-3 rounded-xl text-slate-500 hover:bg-slate-50 font-medium transition-colors"><i class="fa-solid fa-clock-rotate-left text-lg"></i><span class="hidden lg:block">History</span></button>
+            <button onclick="switchView('printers')" id="nav-printers" class="w-full flex items-center gap-3 px-3 py-3 rounded-xl text-slate-500 hover:bg-slate-50 font-medium transition-colors"><i class="fa-solid fa-print text-lg"></i><span class="hidden lg:block">Printers</span></button>
+        </nav>
+        <div class="p-4 border-t border-slate-100"><div id="authStatus" class="text-xs text-slate-400 font-mono truncate">Connecting...</div></div>
+    </aside>
+
+    <!-- MOBILE NAV -->
+    <nav class="lg:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 flex justify-around p-2 z-[60] shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.1)]">
+        <button onclick="switchView('invoice')" id="mob-nav-invoice" class="flex flex-col items-center p-2 text-indigo-600"><i class="fa-solid fa-receipt text-xl mb-1"></i><span class="text-[10px] font-medium">Invoice</span></button>
+        <button onclick="switchView('products')" id="mob-nav-products" class="flex flex-col items-center p-2 text-slate-400"><i class="fa-solid fa-box text-xl mb-1"></i><span class="text-[10px] font-medium">Products</span></button>
+        <button onclick="switchView('history')" id="mob-nav-history" class="flex flex-col items-center p-2 text-slate-400"><i class="fa-solid fa-clock-rotate-left text-xl mb-1"></i><span class="text-[10px] font-medium">History</span></button>
+        <button onclick="switchView('printers')" id="mob-nav-printers" class="flex flex-col items-center p-2 text-slate-400"><i class="fa-solid fa-print text-xl mb-1"></i><span class="text-[10px] font-medium">Print</span></button>
+    </nav>
+
+    <!-- MAIN CONTENT -->
+    <main class="flex-1 flex flex-col relative bg-slate-50 lg:pb-0 pb-16">
+        <header class="h-16 bg-white border-b border-slate-200 flex items-center justify-between px-4 lg:px-6 flex-shrink-0 shadow-sm z-10">
+            <div class="flex items-center gap-3 lg:hidden">
+                <img id="mobAppLogo" src="https://placehold.co/100x100" class="h-8 w-8 rounded-lg object-cover">
+                <h1 id="pageTitleMob" class="text-lg font-bold text-slate-800">New Invoice</h1>
+            </div>
+            <h1 id="pageTitle" class="hidden lg:block text-xl font-bold text-slate-800">New Invoice</h1>
+            <div class="flex gap-3">
+                <button onclick="toggleMobilePreview()" class="lg:hidden h-9 px-4 rounded-full bg-indigo-100 text-indigo-700 text-xs font-bold flex items-center gap-2 shadow-sm border border-indigo-200"><i class="fa-solid fa-eye"></i> Preview</button>
+                <button onclick="toggleSettings()" class="h-10 w-10 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center hover:bg-slate-200 transition-colors"><i class="fa-solid fa-gear"></i></button>
+            </div>
+        </header>
+
+        <div class="flex-1 overflow-hidden relative" id="content-area">
+            
+            <!-- 1. INVOICE VIEW -->
+            <div id="view-invoice" class="absolute inset-0 flex flex-col lg:flex-row h-full w-full bg-slate-50">
+                <!-- Form -->
+                <div class="w-full lg:w-[550px] bg-white border-r border-slate-200 flex flex-col z-10 shadow-xl h-full">
+                    <div class="p-4 border-b border-slate-100 bg-slate-50 space-y-2">
+                        <div class="flex gap-2">
+                            <input type="text" id="formClientName" placeholder="Client Name (Optional)" class="flex-1 h-10 rounded-lg border border-slate-300 px-3 text-sm focus:ring-2 focus:ring-indigo-500">
+                            <input type="text" id="formClientContact" placeholder="Contact Info" class="flex-1 h-10 rounded-lg border border-slate-300 px-3 text-sm focus:ring-2 focus:ring-indigo-500">
+                        </div>
+                        <div class="flex items-end gap-2">
+                             <div class="flex-1 relative">
+                                 <select id="quickAddSelect" class="w-full h-10 pl-3 pr-8 rounded-lg border border-slate-300 bg-white text-sm font-medium focus:ring-2 focus:ring-indigo-500 appearance-none cursor-pointer">
+                                     <option value="">+ Quick Add Product</option>
+                                 </select>
+                                 <div class="absolute inset-y-0 right-0 flex items-center px-3 pointer-events-none text-slate-400"><i class="fa-solid fa-chevron-down text-xs"></i></div>
+                             </div>
+                             <button onclick="clearInvoice()" class="h-10 w-10 flex items-center justify-center bg-red-50 border border-red-100 text-red-500 rounded-lg hover:bg-red-100 transition-colors shadow-sm" title="Clear Invoice"><i class="fa-solid fa-trash-can"></i></button>
+                        </div>
+                    </div>
+
+                    <div class="flex-1 overflow-y-auto p-4 space-y-3" id="invoiceItemsList"></div>
+
+                    <div class="p-4 border-t border-slate-200 bg-white space-y-4 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)]">
+                        <button onclick="addItemRow()" class="w-full py-2.5 border-2 border-dashed border-slate-300 text-slate-500 rounded-xl text-sm font-semibold hover:border-indigo-500 hover:text-indigo-600 hover:bg-indigo-50 transition-all">+ Add Manual Item</button>
+                        <div class="space-y-1.5 pt-1">
+                            <div class="flex justify-between text-sm text-slate-500 font-medium"><span>Subtotal</span> <span id="lblSubtotal" class="font-mono">₹0.00</span></div>
+                            <div class="flex justify-between items-center text-sm text-red-500 font-medium">
+                                <div class="flex items-center gap-2"><span>Discount</span><div class="relative"><input type="number" id="inputDiscount" value="0" min="0" max="100" class="w-14 h-7 text-center border border-red-200 bg-red-50 rounded-md text-xs font-bold focus:ring-red-500"><span class="absolute right-1 top-1 text-[10px] text-red-300">%</span></div></div>
+                                <span id="lblDiscount" class="font-mono">-₹0.00</span>
+                            </div>
+                            <div class="flex justify-between items-center text-sm text-emerald-600 font-medium">
+                                <div class="flex items-center gap-2"><span>Cashback</span><div class="relative"><input type="number" id="inputCashback" value="0" min="0" class="w-20 h-7 text-center border border-emerald-200 bg-emerald-50 rounded-md text-xs font-bold focus:ring-emerald-500"><span class="absolute left-1 top-1 text-[10px] text-emerald-300">₹</span></div></div>
+                                <span id="lblCashback" class="font-mono">-₹0.00</span>
+                            </div>
+                            <div class="flex justify-between text-2xl font-bold text-slate-900 pt-3 border-t border-slate-100 mt-2"><span>Total</span> <span id="lblTotal" class="text-indigo-600">₹0.00</span></div>
+                        </div>
+                        <div class="grid grid-cols-4 gap-2 pt-1">
+                            <button onclick="togglePaidStatus()" id="btnPaidStatus" class="col-span-1 bg-red-100 text-red-600 rounded-xl font-bold text-[10px] uppercase tracking-wide hover:bg-red-200 transition-colors h-11">DUE</button>
+                            <button onclick="printThermal()" class="col-span-2 bg-slate-900 text-white rounded-xl font-bold text-sm hover:bg-slate-800 transition-colors shadow-lg flex items-center justify-center gap-2 h-11"><i class="fa-solid fa-print"></i> Bill</button>
+                            <button onclick="downloadPDF()" class="col-span-1 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 transition-colors shadow-lg flex items-center justify-center h-11"><i class="fa-solid fa-file-arrow-down"></i></button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Preview -->
+                <div id="previewPanel" class="hidden lg:flex flex-1 bg-slate-200 h-full overflow-hidden flex-col relative z-[80]">
+                    <div class="lg:hidden fixed top-0 left-0 right-0 bg-white p-3 flex justify-between items-center shadow-md z-[101]">
+                        <span class="font-bold text-slate-700">Bill Preview</span>
+                        <button onclick="toggleMobilePreview()" class="h-8 px-3 bg-slate-100 rounded-lg text-slate-600 text-xs font-bold border border-slate-200">Close</button>
+                    </div>
+                    <div class="preview-wrapper h-full pt-16 lg:pt-5">
+                        <div id="preview-container" class="a4-paper p-10 text-slate-800 relative">
+                            <div class="flex justify-between items-start border-b-2 border-slate-800 pb-6 mb-8">
+                                <div class="flex items-center gap-5">
+                                    <img id="prevLogo" src="https://placehold.co/100x100" class="h-16 w-16 object-contain">
+                                    <div><h1 id="prevCompName" class="text-3xl font-bold text-slate-900 tracking-tight uppercase">Warm Talks</h1><p id="prevCompAddr" class="text-sm text-slate-500 mt-1 whitespace-pre-line">Billing</p></div>
+                                </div>
+                                <div class="text-right"><h2 class="text-4xl font-light text-slate-300 uppercase">Invoice</h2><p class="font-bold text-lg mt-1 text-slate-700" id="prevInvNum">#0000</p><p class="text-sm text-slate-500" id="prevDate">Date</p></div>
+                            </div>
+                            
+                            <div id="clientInfoSection" class="flex justify-between mb-8 hidden">
+                                <div class="w-1/2">
+                                    <label class="text-xs font-bold text-slate-400 uppercase mb-1 block">Bill To</label>
+                                    <div id="previewClientName" class="text-lg font-bold text-slate-900 border-b border-transparent"></div>
+                                    <div id="previewClientContact" class="text-sm text-slate-500 mt-1"></div>
+                                </div>
+                                <div class="w-1/2 text-right">
+                                    <label class="text-xs font-bold text-slate-400 uppercase mb-1 block">Status</label>
+                                    <div id="prevStatusText" class="text-2xl font-black text-red-500 rotate-[-2deg] inline-block border-2 border-red-500 px-2 py-1 rounded opacity-80">UNPAID</div>
+                                </div>
+                            </div>
+                            <div id="statusOnlySection" class="mb-8 text-right hidden">
+                                <label class="text-xs font-bold text-slate-400 uppercase mb-1 block">Status</label>
+                                <div id="prevStatusTextOnly" class="text-2xl font-black text-red-500 rotate-[-2deg] inline-block border-2 border-red-500 px-2 py-1 rounded opacity-80">UNPAID</div>
+                            </div>
+
+                            <table class="w-full mb-8">
+                                <thead class="bg-slate-900 text-white"><tr><th class="py-3 px-4 text-left text-xs font-bold uppercase w-1/2 rounded-l-md">Item</th><th class="py-3 px-4 text-center text-xs font-bold uppercase">Qty</th><th class="py-3 px-4 text-right text-xs font-bold uppercase">Price</th><th class="py-3 px-4 text-right text-xs font-bold uppercase rounded-r-md">Amount</th></tr></thead>
+                                <tbody id="prevTableBody" class="divide-y divide-slate-100"></tbody>
+                            </table>
+                            <div class="flex justify-end">
+                                <div class="w-1/2 space-y-3 border-t border-slate-200 pt-4">
+                                    <div class="flex justify-between text-sm text-slate-600"><span>Subtotal</span> <span id="prevSubtotalVal" class="font-mono">0.00</span></div>
+                                    <div class="flex justify-between text-sm text-red-500"><span>Discount</span> <span id="prevDiscountVal" class="font-mono">0.00</span></div>
+                                    <div class="flex justify-between text-sm text-emerald-600"><span>Cashback</span> <span id="prevCashbackVal" class="font-mono">0.00</span></div>
+                                    <div class="flex justify-between text-2xl font-bold text-slate-900 pt-2"><span>Total</span> <span id="prevTotalVal">0.00</span></div>
+                                </div>
+                            </div>
+                            <div class="absolute bottom-10 left-0 w-full text-center"><p class="text-xs text-slate-400 font-medium">Thank you for your business!</p></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 2. PRODUCTS VIEW -->
+            <div id="view-products" class="absolute inset-0 bg-slate-50 hidden overflow-auto p-4 lg:p-8 w-full h-full">
+                <div class="max-w-3xl mx-auto">
+                    <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-8 mb-6">
+                        <h2 class="text-xl font-bold text-slate-800 mb-6">Add New Product</h2>
+                        <form id="addProductForm" class="flex flex-col gap-4">
+                            <div><label class="block text-xs font-bold text-slate-400 uppercase mb-1">Name</label><input id="newProdName" type="text" placeholder="Product Name" required class="w-full rounded-xl border-slate-300 h-12 px-4"></div>
+                            <div class="flex gap-4"><div class="relative flex-1"><label class="block text-xs font-bold text-slate-400 uppercase mb-1">Price</label><span class="absolute left-4 top-9 text-slate-400">₹</span><input id="newProdPrice" type="number" placeholder="0.00" required class="w-full pl-8 rounded-xl border-slate-300 h-12"></div><div class="flex items-end"><button type="submit" class="bg-indigo-600 text-white px-8 rounded-xl font-bold h-12">Save</button></div></div>
+                        </form>
+                    </div>
+                    <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                        <div class="px-6 py-4 bg-slate-50 border-b border-slate-100"><h3 class="text-xs font-bold text-slate-500 uppercase">Inventory</h3></div>
+                        <div id="inventoryList" class="divide-y divide-slate-100"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 3. HISTORY VIEW -->
+            <div id="view-history" class="absolute inset-0 bg-slate-50 hidden overflow-auto p-4 lg:p-8 w-full h-full">
+                <div class="max-w-5xl mx-auto">
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+                        <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200"><p class="text-xs font-bold text-slate-400 uppercase">Today</p><p id="histToday" class="text-3xl font-bold text-indigo-600 mt-2">₹0</p></div>
+                        <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200"><p class="text-xs font-bold text-slate-400 uppercase">Month</p><p id="histMonth" class="text-3xl font-bold text-slate-800 mt-2">₹0</p></div>
+                        <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200"><p class="text-xs font-bold text-slate-400 uppercase">Total</p><p id="histTotal" class="text-3xl font-bold text-slate-800 mt-2">₹0</p></div>
+                    </div>
+                    <div class="bg-white rounded-2xl shadow-sm border border-slate-200">
+                        <div class="px-6 py-4 bg-slate-50 border-b border-slate-100 flex flex-wrap gap-2 justify-between items-center">
+                            <h3 class="text-xs font-bold text-slate-500 uppercase">Transactions</h3>
+                            <div class="flex bg-slate-200 p-1 rounded-lg overflow-x-auto">
+                                <button onclick="filterHistory('ALL')" id="filter-ALL" class="px-3 py-1 text-xs font-bold rounded-md bg-white text-slate-800 shadow-sm">All</button>
+                                <button onclick="filterHistory('PAID')" id="filter-PAID" class="px-3 py-1 text-xs font-bold rounded-md text-slate-500">Paid</button>
+                                <button onclick="filterHistory('UNPAID')" id="filter-UNPAID" class="px-3 py-1 text-xs font-bold rounded-md text-slate-500">Unpaid</button>
+                                <button onclick="filterHistory('TRASH')" id="filter-TRASH" class="px-3 py-1 text-xs font-bold rounded-md text-red-500 hover:bg-red-50"><i class="fa-solid fa-trash-can mr-1"></i>Trash</button>
+                            </div>
+                        </div>
+                        <div id="historyList" class="divide-y divide-slate-100 max-h-[500px] overflow-y-auto"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 4. PRINTERS VIEW -->
+            <div id="view-printers" class="absolute inset-0 bg-slate-50 hidden overflow-auto p-4 lg:p-8 w-full h-full">
+                <div class="max-w-3xl mx-auto space-y-6">
+                    <h2 class="text-2xl font-bold text-slate-800">Printer Setup</h2>
+                    <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 flex items-center justify-between">
+                        <div class="flex items-center gap-4"><div class="h-12 w-12 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center text-xl"><i class="fa-brands fa-bluetooth-b"></i></div><div><h3 class="font-bold text-slate-800">Bluetooth Printer</h3><p class="text-sm text-slate-500">Connect standard thermal printer</p></div></div>
+                        <button onclick="connectBluetooth()" class="px-4 py-2 bg-blue-600 text-white rounded-lg font-medium hover:bg-blue-700">Connect</button>
+                    </div>
+                    <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 flex items-center justify-between">
+                        <div class="flex items-center gap-4"><div class="h-12 w-12 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center text-xl"><i class="fa-brands fa-usb"></i></div><div><h3 class="font-bold text-slate-800">USB Printer</h3><p class="text-sm text-slate-500">Wired connection (OTG/PC)</p></div></div>
+                        <button onclick="connectUSB()" class="px-4 py-2 bg-slate-800 text-white rounded-lg font-medium hover:bg-slate-900">Connect</button>
+                    </div>
+                    <div class="bg-yellow-50 p-4 rounded-xl border border-yellow-100 text-yellow-800 text-sm"><i class="fa-solid fa-circle-info mr-2"></i> <strong>Note:</strong> Web-based direct printing depends on browser support. Use "Bill" button to print via system dialog if connection fails.</div>
+                </div>
+            </div>
+
+        </div>
+    </main>
+
+    <!-- SETTINGS -->
+    <div id="settingsModal" class="fixed inset-0 z-[90] flex items-start justify-center sm:justify-end p-4 sm:p-6 modal-enter transition-all duration-200 ease-out hidden">
+        <div onclick="toggleSettings()" class="absolute inset-0 bg-slate-900/30 backdrop-blur-sm"></div>
+        <div class="relative bg-white w-full max-w-md rounded-2xl shadow-2xl border border-slate-100 overflow-hidden mt-12">
+            <div class="px-6 py-4 border-b border-slate-100 flex justify-between items-center bg-slate-50"><h3 class="font-bold text-slate-800">Settings</h3><button onclick="toggleSettings()"><i class="fa-solid fa-times"></i></button></div>
+            <div class="p-6 space-y-4">
+                <div><label class="block text-sm font-medium text-slate-700 mb-1">Name</label><input type="text" id="setCompNameInput" class="w-full rounded-xl border-slate-300 h-10"></div>
+                <div><label class="block text-sm font-medium text-slate-700 mb-1">Logo URL</label><input type="text" id="setLogoInput" class="w-full rounded-xl border-slate-300 h-10"></div>
+                <div><label class="block text-sm font-medium text-slate-700 mb-1">Address</label><textarea id="setAddrInput" rows="3" class="w-full rounded-xl border-slate-300"></textarea></div>
+                <button onclick="saveSettings()" class="w-full bg-slate-900 text-white py-3 rounded-xl font-medium">Save Changes</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="receipt-out"></div>
+    <div id="toast" class="fixed bottom-20 left-1/2 transform -translate-x-1/2 bg-slate-800 text-white px-6 py-3 rounded-full shadow-xl z-[100] transition-all duration-300 translate-y-24 opacity-0 flex items-center gap-3"><i class="fa-solid fa-circle-check text-green-400"></i><span id="toastMsg" class="font-medium text-sm">Success</span></div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, addDoc, updateDoc, deleteDoc, onSnapshot, collection, query, orderBy } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app';
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
+        const token = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+        let db, auth, userId;
+        let items = [];
+        let products = [];
+        let allHistory = [];
+        let currentFilter = 'ALL';
+        let isPaid = false;
+        let settings = { name: "Warm Talks PVT", logo: "https://raw.githubusercontent.com/Warm-Talks/Logo/refs/heads/main/Warm%20Talks%20PVT%20(Complet).png", address: "123 Business St" };
+
+        async function init() {
+            if(firebaseConfig) {
+                const app = initializeApp(firebaseConfig); db = getFirestore(app); auth = getAuth(app);
+                onAuthStateChanged(auth, user => { if(user) { userId = user.uid; document.getElementById('authStatus').textContent="Online"; document.getElementById('authStatus').className="text-xs text-green-500 font-bold"; loadData(); } else { token ? signInWithCustomToken(auth, token) : signInAnonymously(auth); } });
+            }
+            addItemRow(); 
+            const d = new Date(); document.getElementById('prevDate').textContent = d.toLocaleDateString(); document.getElementById('prevInvNum').textContent = `#WT-${d.getDate()}${d.getMonth()+1}${Math.floor(Math.random()*100)}`;
+            ['inputDiscount','inputCashback','formClientName','formClientContact'].forEach(id => document.getElementById(id).addEventListener('input', updateCalculations));
+        }
+
+        function loadData() {
+            onSnapshot(doc(db, `artifacts/${appId}/users/${userId}/settings/config`), d => { if(d.exists()) { settings=d.data(); applySettings(); } else applySettings(); });
+            onSnapshot(query(collection(db, `artifacts/${appId}/users/${userId}/products`), orderBy('name')), s => { products=s.docs.map(d=>({id:d.id, ...d.data()})); renderProductList(); renderQuickAdd(); });
+            onSnapshot(query(collection(db, `artifacts/${appId}/public/data/invoices`), orderBy('createdAt', 'desc')), s => { allHistory=s.docs.map(d=>({id:d.id, ...d.data()})); filterHistory(currentFilter); });
+        }
+
+        function applySettings() {
+            document.getElementById('prevCompName').textContent = settings.name;
+            document.getElementById('prevLogo').src = settings.logo;
+            document.getElementById('prevCompAddr').textContent = settings.address;
+            document.getElementById('appLogo').src = settings.logo;
+            document.getElementById('mobAppLogo').src = settings.logo;
+            document.getElementById('appName').textContent = settings.name;
+            document.getElementById('setCompNameInput').value = settings.name;
+            document.getElementById('setLogoInput').value = settings.logo;
+            document.getElementById('setAddrInput').value = settings.address;
+        }
+
+        window.saveSettings = async () => {
+            await setDoc(doc(db, `artifacts/${appId}/users/${userId}/settings/config`), {
+                name: document.getElementById('setCompNameInput').value,
+                logo: document.getElementById('setLogoInput').value,
+                address: document.getElementById('setAddrInput').value
+            }); toggleSettings(); showToast("Settings Saved");
+        }
+
+        window.toggleSettings = () => { const m = document.getElementById('settingsModal'); m.classList.contains('hidden') ? (m.classList.remove('hidden'), setTimeout(()=>m.classList.add('modal-active'),10)) : (m.classList.remove('modal-active'), setTimeout(()=>m.classList.add('hidden'),200)); }
+        
+        // Fixed switchView function logic
+        window.switchView = (v) => { 
+            ['invoice','products','history','printers'].forEach(id=>{ 
+                document.getElementById(`view-${id}`).classList.add('hidden'); 
+                document.getElementById(`nav-${id}`)?.classList.replace('text-indigo-600','text-slate-500'); 
+                document.getElementById(`nav-${id}`)?.classList.remove('bg-indigo-50'); 
+                document.getElementById(`mob-nav-${id}`)?.classList.replace('text-indigo-600','text-slate-400');
+            }); 
+            document.getElementById(`view-${v}`).classList.remove('hidden'); 
+            document.getElementById(`nav-${v}`)?.classList.replace('text-slate-500','text-indigo-600'); 
+            document.getElementById(`nav-${v}`)?.classList.add('bg-indigo-50'); 
+            document.getElementById(`mob-nav-${v}`)?.classList.replace('text-slate-400','text-indigo-600');
+            const titles={invoice:'New Invoice',products:'Product Manager',history:'Sales History',printers:'Printers'}; 
+            document.getElementById('pageTitle').textContent=titles[v]; 
+            document.getElementById('pageTitleMob').textContent=titles[v]; 
+        }
+        
+        window.toggleMobilePreview = () => { document.getElementById('previewPanel').classList.toggle('mobile-active'); }
+
+        // --- LOGIC ---
+        window.clearInvoice = () => {
+            if(confirm('Clear entire invoice?')) {
+                items = []; 
+                document.getElementById('formClientName').value = ''; document.getElementById('formClientContact').value = '';
+                document.getElementById('inputDiscount').value = 0; document.getElementById('inputCashback').value = 0;
+                addItemRow(); isPaid = true; togglePaidStatus(); updateCalculations(); showToast("Cleared");
+            }
+        }
+
+        window.filterHistory = (f) => {
+            currentFilter = f;
+            ['ALL','PAID','UNPAID','TRASH'].forEach(id => { 
+                const b = document.getElementById(`filter-${id}`); 
+                if(id===f) { b.classList.remove('text-slate-500','bg-transparent'); b.classList.add('bg-white','text-slate-800','shadow-sm'); } 
+                else { b.classList.add('text-slate-500','bg-transparent'); b.classList.remove('bg-white','text-slate-800','shadow-sm'); }
+            });
+            
+            let filtered = [];
+            if(f === 'TRASH') filtered = allHistory.filter(h => h.deleted === true);
+            else filtered = allHistory.filter(h => h.deleted !== true && (f === 'ALL' || (h.status || 'UNPAID') === f));
+            renderHistoryList(filtered, f === 'TRASH');
+        }
+
+        window.toggleHistoryStatus = async (id, status) => {
+            if(status==='PAID') return;
+            if(confirm('Mark as PAID?')) { try { await updateDoc(doc(db, `artifacts/${appId}/public/data/invoices`, id), { status:'PAID' }); showToast("Paid"); } catch(e){console.error(e);} }
+        }
+
+        window.softDeleteHistory = async (id) => {
+            if(confirm('Move to Trash?')) { try { await updateDoc(doc(db, `artifacts/${appId}/public/data/invoices`, id), { deleted: true }); showToast("Moved to Trash"); } catch(e){console.error(e);} }
+        }
+
+        window.permanentDelete = async (id) => {
+            if(confirm('Permanently Delete? This cannot be undone.')) { try { await deleteDoc(doc(db, `artifacts/${appId}/public/data/invoices`, id)); showToast("Deleted Permanently"); } catch(e){console.error(e);} }
+        }
+
+        window.restoreHistory = async (id) => {
+            if(confirm('Restore this invoice?')) { try { await updateDoc(doc(db, `artifacts/${appId}/public/data/invoices`, id), { deleted: false }); showToast("Restored"); } catch(e){console.error(e);} }
+        }
+
+        function renderHistoryList(hist, isTrash) {
+            document.getElementById('historyList').innerHTML = hist.map(h => {
+                const s = h.status || 'UNPAID';
+                const cls = s==='PAID' ? 'bg-green-100 text-green-600' : 'bg-red-100 text-red-600 cursor-pointer hover:bg-red-200';
+                
+                let actions = '';
+                if(isTrash) {
+                    actions = `<button onclick="restoreHistory('${h.id}')" class="text-indigo-400 hover:text-indigo-600 mr-2"><i class="fa-solid fa-trash-arrow-up"></i></button>
+                               <button onclick="permanentDelete('${h.id}')" class="text-red-400 hover:text-red-600"><i class="fa-solid fa-xmark"></i></button>`;
+                } else {
+                    actions = `<span onclick="toggleHistoryStatus('${h.id}','${s}')" class="text-xs font-bold px-2 py-1 rounded ${cls} mr-2">${s}</span>
+                               <button onclick="softDeleteHistory('${h.id}')" class="text-slate-300 hover:text-red-500"><i class="fa-solid fa-trash-can"></i></button>`;
+                }
+
+                return `<div class="px-6 py-4 flex justify-between items-center border-b last:border-0">
+                    <div><p class="font-bold text-slate-800">₹${h.total.toFixed(2)}</p><p class="text-xs text-slate-400">${new Date(h.createdAt).toLocaleDateString()}</p></div>
+                    <div class="flex items-center">${actions}</div>
+                </div>`;
+            }).join('');
+            // Stats (Exclude deleted)
+            let t=0, d=0, m=0; const now=new Date();
+            allHistory.filter(h => !h.deleted).forEach(h=>{ t+=h.total; const dt=new Date(h.createdAt); if(dt.toDateString()===now.toDateString()) d+=h.total; if(dt.getMonth()===now.getMonth()) m+=h.total; });
+            document.getElementById('histTotal').textContent=`₹${t.toLocaleString()}`; document.getElementById('histToday').textContent=`₹${d.toLocaleString()}`; document.getElementById('histMonth').textContent=`₹${m.toLocaleString()}`;
+        }
+
+        window.addItemRow = (p=null) => { items.push({id:Date.now(), name:p?p.name:'', price:p?parseFloat(p.price):0, qty:1}); renderItems(); updateCalculations(); }
+        window.removeItem = (id) => { items=items.filter(i=>i.id!==id); renderItems(); updateCalculations(); }
+        window.updateItem = (id,k,v) => { const i=items.find(x=>x.id===id); if(i){ k==='name'?i.name=v:i[k]=parseFloat(v)||0; updateCalculations(); } }
+
+        function renderItems() {
+            document.getElementById('invoiceItemsList').innerHTML = items.map(i => `
+                <div class="bg-white rounded-xl p-3 border border-slate-200 shadow-sm mb-3 fade-in">
+                    <div class="mb-2"><label class="text-[10px] text-slate-400 uppercase font-bold">Item</label><input type="text" value="${i.name}" oninput="updateItem(${i.id},'name',this.value)" class="w-full border-b border-slate-200 focus:border-indigo-500 outline-none text-sm font-medium py-1"></div>
+                    <div class="flex gap-3 items-end">
+                        <div class="w-20"><label class="text-[10px] text-slate-400 uppercase font-bold">Qty</label><input type="number" value="${i.qty}" oninput="updateItem(${i.id},'qty',this.value)" class="w-full border border-slate-200 rounded-lg px-2 py-1.5 text-center text-sm font-semibold focus:border-indigo-500 outline-none"></div>
+                        <div class="flex-1"><label class="text-[10px] text-slate-400 uppercase font-bold">Price</label><div class="relative"><span class="absolute left-2.5 top-1.5 text-slate-400 text-sm">₹</span><input type="number" value="${i.price}" oninput="updateItem(${i.id},'price',this.value)" class="w-full border border-slate-200 rounded-lg pl-6 pr-2 py-1.5 text-right text-sm font-semibold focus:border-indigo-500 outline-none"></div></div>
+                        <button onclick="removeItem(${i.id})" class="h-9 w-9 flex items-center justify-center text-slate-300 hover:text-red-500 hover:bg-red-50 rounded-lg"><i class="fa-solid fa-trash-can"></i></button>
+                    </div>
+                </div>`).join('');
+        }
+
+        function updateCalculations() {
+            let sub = 0;
+            const tbody = document.getElementById('prevTableBody'); tbody.innerHTML = '';
+            items.forEach(i => {
+                const t = i.qty * i.price; sub += t;
+                if(i.name || t>0) tbody.innerHTML += `<tr><td class="py-3 px-4 text-left text-sm text-slate-700 border-b border-slate-50">${i.name}</td><td class="py-3 px-4 text-center text-sm text-slate-500 border-b border-slate-50">${i.qty}</td><td class="py-3 px-4 text-right text-sm text-slate-500 border-b border-slate-50">${i.price.toFixed(2)}</td><td class="py-3 px-4 text-right text-sm font-semibold text-slate-800 border-b border-slate-50">${t.toFixed(2)}</td></tr>`;
+            });
+            
+            const discP = parseFloat(document.getElementById('inputDiscount').value) || 0;
+            const cashB = parseFloat(document.getElementById('inputCashback').value) || 0;
+            const disc = sub * (discP/100);
+            const total = Math.max(0, sub - disc - cashB);
+
+            document.getElementById('lblSubtotal').textContent = `₹${sub.toFixed(2)}`;
+            document.getElementById('lblDiscount').textContent = `-₹${disc.toFixed(2)}`;
+            document.getElementById('lblCashback').textContent = `-₹${cashB.toFixed(2)}`;
+            document.getElementById('lblTotal').textContent = `₹${total.toFixed(2)}`;
+
+            document.getElementById('prevSubtotalVal').textContent = `₹${sub.toFixed(2)}`;
+            document.getElementById('prevDiscountVal').textContent = `-₹${disc.toFixed(2)}`;
+            document.getElementById('prevCashbackVal').textContent = `-₹${cashB.toFixed(2)}`;
+            document.getElementById('prevTotalVal').textContent = `₹${total.toFixed(2)}`;
+
+            const cName = document.getElementById('formClientName').value.trim();
+            const cCont = document.getElementById('formClientContact').value.trim();
+            
+            const infoSec = document.getElementById('clientInfoSection');
+            const statusOnly = document.getElementById('statusOnlySection');
+            
+            if(cName || cCont) {
+                document.getElementById('previewClientName').textContent = cName;
+                document.getElementById('previewClientContact').textContent = cCont;
+                infoSec.classList.remove('hidden');
+                statusOnly.classList.add('hidden');
+            } else {
+                infoSec.classList.add('hidden');
+                statusOnly.classList.remove('hidden');
+            }
+            
+            const sText = document.getElementById('prevStatusText');
+            const sTextOnly = document.getElementById('prevStatusTextOnly');
+            sTextOnly.textContent = sText.textContent;
+            sTextOnly.className = sText.className;
+        }
+
+        window.togglePaidStatus = () => {
+            isPaid = !isPaid;
+            const b = document.getElementById('btnPaidStatus'); const s = document.getElementById('prevStatusText');
+            if(isPaid) { b.textContent="PAID"; b.className="col-span-1 bg-green-100 text-green-600 rounded-xl font-bold text-[10px] hover:bg-green-200 transition-colors h-11"; s.textContent="PAID"; s.className="text-2xl font-black text-green-500 rotate-[-2deg] inline-block border-2 border-green-500 px-2 py-1 rounded opacity-80"; }
+            else { b.textContent="DUE"; b.className="col-span-1 bg-red-100 text-red-600 rounded-xl font-bold text-[10px] hover:bg-red-200 transition-colors h-11"; s.textContent="UNPAID"; s.className="text-2xl font-black text-red-500 rotate-[-2deg] inline-block border-2 border-red-500 px-2 py-1 rounded opacity-80"; }
+            updateCalculations();
+        }
+
+        window.connectBluetooth = async () => { try { await navigator.bluetooth.requestDevice({ acceptAllDevices: true }); showToast("Connected BT"); } catch(e) { console.log(e); showToast("BT Error: " + e.message); } }
+        window.connectUSB = async () => { try { await navigator.usb.requestDevice({ filters: [] }); showToast("Connected USB"); } catch(e) { console.log(e); showToast("USB Error: " + e.message); } }
+
+        document.getElementById('addProductForm').addEventListener('submit', async (e) => { e.preventDefault(); const n=document.getElementById('newProdName').value; const p=parseFloat(document.getElementById('newProdPrice').value); await addDoc(collection(db, `artifacts/${appId}/users/${userId}/products`), {name:n, price:p}); e.target.reset(); showToast("Saved"); });
+        function renderProductList() { document.getElementById('inventoryList').innerHTML = products.map(p => `<div class="flex justify-between items-center px-6 py-4 hover:bg-slate-50 transition-colors"><div><p class="font-medium text-slate-800">${p.name}</p></div><div class="flex items-center gap-4"><span class="font-mono text-sm font-semibold text-slate-600">₹${p.price}</span><button onclick="window.deleteProduct('${p.id}')" class="text-slate-300 hover:text-red-500"><i class="fa-solid fa-trash"></i></button></div></div>`).join(''); }
+        function renderQuickAdd() { const s=document.getElementById('quickAddSelect'); s.innerHTML='<option value="">+ Select Product</option>'; products.forEach(p=>{ const o=document.createElement('option'); o.value=p.id; o.textContent=`${p.name} - ₹${p.price}`; s.appendChild(o); }); s.onchange=(e)=>{ if(e.target.value){ const p=products.find(x=>x.id===e.target.value); addItemRow(p); e.target.value=""; } } }
+        window.deleteProduct = async (id) => { if(confirm('Delete?')) { await deleteDoc(doc(db, `artifacts/${appId}/users/${userId}/products`, id)); showToast("Deleted"); } }
+
+        window.printThermal = async () => {
+            await saveInvoice();
+            const total = document.getElementById('lblTotal').textContent;
+            const cash = document.getElementById('lblCashback').textContent;
+            const date = new Date().toLocaleString();
+            const cName = document.getElementById('formClientName').value;
+            const clientHTML = cName ? `<div style="text-align:left; font-size:11px; margin-bottom:5px;">Client: ${cName}</div>` : '';
+            const cashHTML = parseFloat(document.getElementById('inputCashback').value) > 0 ? `<div style="display:flex; justify-content:space-between; font-size:11px;"><span>Cashback</span><span>${cash}</span></div>` : '';
+
+            const receipt = `
+                <div style="text-align: center; padding: 5px; font-family: monospace;">
+                    <div style="font-weight: bold; font-size: 16px;">${settings.name}</div>
+                    <div style="font-size: 10px; margin-bottom: 10px;">${date}</div>
+                    <div style="border-bottom: 1px dashed #000; margin-bottom: 5px;"></div>
+                    ${clientHTML}
+                    ${items.map(i => i.name ? `<div style="display: flex; justify-content: space-between; font-size: 12px; margin: 4px 0;"><span>${i.name}<br><span style="font-size:10px">${i.qty} x ${i.price}</span></span><span>${(i.qty*i.price).toFixed(2)}</span></div>` : '').join('')}
+                    <div style="border-bottom: 1px dashed #000; margin: 5px 0;"></div>
+                    ${cashHTML}
+                    <div style="display: flex; justify-content: space-between; font-weight: bold; font-size: 14px; margin-top:5px;"><span>TOTAL</span><span>${total}</span></div>
+                    <div style="text-align: center; font-size: 10px; margin-top: 15px;">Thank You!</div>
+                </div>`;
+            document.getElementById('receipt-out').innerHTML = receipt;
+            document.body.classList.add('printing-receipt'); window.print(); document.body.classList.remove('printing-receipt');
+        }
+
+        window.downloadPDF = async () => {
+            await saveInvoice();
+            document.body.classList.add('printing-pdf');
+            const e = document.getElementById('preview-container');
+            const c = await html2canvas(e, { scale: 2 });
+            const pdf = new window.jspdf.jsPDF('p', 'mm', 'a4');
+            pdf.addImage(c.toDataURL('image/jpeg',0.95), 'JPEG', 0, 0, 210, 297);
+            pdf.save(`Invoice.pdf`);
+            document.body.classList.remove('printing-pdf');
+            showToast("Downloaded");
+        }
+
+        async function saveInvoice() {
+            const rawTotal = parseFloat(document.getElementById('lblTotal').textContent.replace('₹', ''));
+            if(rawTotal <= 0) return;
+            await addDoc(collection(db, `artifacts/${appId}/public/data/invoices`), {
+                total: rawTotal, createdAt: new Date().toISOString(), status: isPaid?'PAID':'UNPAID', deleted: false, items: items.filter(i=>i.name)
+            });
+        }
+
+        window.showToast = (msg) => { const t=document.getElementById('toast'); document.getElementById('toastMsg').textContent=msg; t.classList.remove('translate-y-24','opacity-0'); setTimeout(()=>t.classList.add('translate-y-24','opacity-0'), 2500); }
+        init();
+    </script>
+</body>
+</html>
